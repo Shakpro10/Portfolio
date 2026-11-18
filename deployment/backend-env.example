@@ -1,0 +1,32 @@
+# Set these in your backend hosting provider's secret/environment settings.
+# Never commit the real values or upload your existing .env file.
+NVIDIA_API_KEY=replace-with-your-NVIDIA-key
+OWNER_NAME=Shakiru Sikiru
+OWNER_TITLE=AI Engineer | Computer Vision & Agentic AI Systems | MLOps
+PERSONA=first_person
+CONTACT_EMAIL=shakpro69@gmail.com
+LINKEDIN_URL=https://www.linkedin.com/in/shankirushikiru
+WEBSITE_URL=https://YOUR-DOMAIN
+GITHUB_USERNAME=Shakpro10
+
+# Add every exact frontend origin you will use (custom domain + www + Vercel preview URL if needed).
+CORS_ORIGINS=https://YOUR-DOMAIN,https://www.YOUR-DOMAIN
+
+# Use Qdrant Cloud rather than the backend container's local filesystem.
+QDRANT_URL=https://YOUR-CLUSTER.cloud.qdrant.io:6333
+QDRANT_API_KEY=replace-with-your-Qdrant-key
+QDRANT_COLLECTION=twin_knowledge
+QDRANT_KEEPALIVE_HOURS=12
+
+# Optional GitHub integration. Select only the repositories you want indexed.
+GITHUB_TOKEN=
+GITHUB_USERNAME=Shakpro10
+GITHUB_README_REPOS=Digital_Twin,DEEP_RESEARCHER-MULTI-AGENT-AI-RESEARCH-TEAM,MEDSCAN,WEAPONS-DETECTION
+GITHUB_README_LIMIT=10
+INGEST_GITHUB=1
+
+# Public API hardening. TRUST_PROXY=true only when hosted behind your provider's trusted proxy.
+RATE_LIMIT_PER_MIN=12
+DAILY_REQUEST_CAP=3000
+MAX_MESSAGE_CHARS=1000
+TRUST_PROXY=true

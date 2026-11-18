@@ -1,0 +1,57 @@
+/* ==========================================================================
+   Loading experience: preloader / splash screen + skeleton loaders.
+   Self-contained: wired in by /preloader.js and /skeletons.js. Uses the site's own fonts and green accent.
+   ========================================================================== */
+
+/* ---------- Preloader / splash ---------- */
+.site-preloader{
+  --pl-bg:#090d0b;--pl-text:#eef4ed;--pl-muted:#8d9a8f;--pl-green:#baf477;--pl-line:rgba(205,235,209,.14);--pl-glow:rgba(186,244,119,.16);
+  position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:24px;
+  background:radial-gradient(ellipse at 50% 42%,color-mix(in srgb,var(--pl-green) 8%,var(--pl-bg)),var(--pl-bg) 68%);
+  color:var(--pl-text);
+  transition:opacity .7s ease,visibility 0s linear .7s;
+  animation:plFailsafe .5s ease 10s forwards; /* if JS never runs, the overlay still clears itself */
+}
+.site-preloader[data-theme="light"]{--pl-bg:#f4f7f2;--pl-text:#17231a;--pl-muted:#536357;--pl-green:#4f8d26;--pl-line:rgba(28,57,34,.16);--pl-glow:rgba(79,141,38,.17)}
+.site-preloader:before{content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(color-mix(in srgb,var(--pl-green) 7%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--pl-green) 7%,transparent) 1px,transparent 1px);
+  background-size:34px 34px;-webkit-mask-image:radial-gradient(circle at 50% 45%,#000,transparent 70%);mask-image:radial-gradient(circle at 50% 45%,#000,transparent 70%)}
+.pl-inner{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;width:min(320px,100%);transition:opacity .45s ease,transform .6s cubic-bezier(.2,.7,.2,1)}
+.pl-mark{position:relative;width:76px;height:76px;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--pl-green) 55%,transparent);border-radius:20px;
+  font:800 38px/1 var(--display,'Manrope',sans-serif);color:var(--pl-text);box-shadow:0 0 0 0 var(--pl-glow);animation:plPop .7s cubic-bezier(.2,.7,.2,1) both,plPulse 2.4s ease-in-out .7s infinite}
+.pl-mark i{position:absolute;left:calc(50% + .36em);top:calc(50% + .2em);width:max(.17em,3px);height:max(.17em,3px);border-radius:50%;background:var(--pl-green)}
+.pl-name{margin-top:26px;font:500 12px var(--mono,'DM Mono',monospace);letter-spacing:.22em;animation:plRise .7s ease .15s both}
+.pl-role{margin-top:10px;font:10px/1.6 var(--mono,'DM Mono',monospace);letter-spacing:.12em;color:var(--pl-muted);animation:plRise .7s ease .3s both}
+.pl-bar{margin-top:30px;width:100%;height:2px;background:var(--pl-line);overflow:hidden;animation:plRise .7s ease .4s both}
+.pl-fill{display:block;height:100%;width:100%;background:var(--pl-green);box-shadow:0 0 12px var(--pl-glow);transform:scaleX(var(--pl,0));transform-origin:left center;transition:transform .2s linear}
+.pl-meta{margin-top:12px;width:100%;display:flex;justify-content:space-between;font:9px var(--mono,'DM Mono',monospace);letter-spacing:.14em;color:var(--pl-muted);animation:plRise .7s ease .45s both}
+.pl-pct{color:var(--pl-green)}
+
+.site-preloader.is-done{opacity:0;visibility:hidden;pointer-events:none;animation:none}
+.site-preloader.is-done .pl-inner{opacity:0;transform:translateY(-10px) scale(.985)}
+html.is-preloading,html.is-preloading body{overflow:hidden}
+
+@keyframes plFailsafe{to{opacity:0;visibility:hidden;pointer-events:none}}
+@keyframes plPop{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:none}}
+@keyframes plRise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes plPulse{0%,100%{box-shadow:0 0 0 0 var(--pl-glow)}50%{box-shadow:0 0 0 14px transparent}}
+
+/* ---------- Skeleton loaders (images / video that load asynchronously) ---------- */
+img.is-skeleton{
+  color:transparent;
+  background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--green) 16%,transparent) 50%,transparent 70%) 0 0/200% 100% no-repeat,
+             color-mix(in srgb,var(--panel2,#151c17) 85%,transparent);
+  animation:skShimmer 1.4s linear infinite;
+}
+video.is-skeleton{opacity:0}
+img.skeleton-loaded,video.skeleton-loaded{animation:skFade .55s ease both}
+@keyframes skShimmer{to{background-position:-200% 0}}
+@keyframes skFade{from{opacity:0}to{opacity:1}}
+
+@media(prefers-reduced-motion:reduce){
+  .site-preloader,.pl-inner{transition-duration:.01ms!important}
+  .pl-mark,.pl-name,.pl-role,.pl-bar,.pl-meta{animation:none!important}
+  .pl-fill{transition:none}
+  img.is-skeleton{animation:none}
+  img.skeleton-loaded,video.skeleton-loaded{animation:none}
+}

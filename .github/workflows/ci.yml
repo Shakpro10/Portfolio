@@ -1,0 +1,60 @@
+# CI quality gate for the portfolio.
+#
+# There is deliberately NO deploy job here: Vercel's Git integration already deploys every push
+# (production from `main`, a preview URL for every pull request) and the site has no build step.
+# This workflow only decides whether a change is safe to merge. To make it a hard gate, require the
+# "Validate site" check in Settings -> Branches -> branch protection rule for `main`.
+#
+# No `paths:` filter on purpose: a required check that is skipped by a path filter stays "pending"
+# forever and blocks the merge.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Folder that contains index.html and vercel.json. If you push only the contents of website/
+  # to the repository root, change this to "." .
+  SITE_DIR: website
+
+jobs:
+  validate:
+    name: Validate site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: JavaScript syntax check
+        run: |
+          shopt -s nullglob
+          files=("$SITE_DIR"/*.js)
+          [ ${#files[@]} -gt 0 ] || { echo "::error::No .js files found in $SITE_DIR"; exit 1; }
+          for f in "${files[@]}"; do
+            echo "node --check $f"
+            node --check "$f"
+          done
+
+      - name: HTML lint
+        run: npx --yes htmlhint@1.9.2 --config .github/linters/.htmlhintrc "$SITE_DIR/index.html"
+
+      - name: Site integrity (assets, anchors, API URL, secrets)
+        run: node .github/scripts/check-site.mjs "$SITE_DIR"
