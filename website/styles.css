@@ -763,3 +763,23 @@ body.light-theme{--node-glow:79,141,38}        /* same hue as light-mode --green
 /* Touch devices have no hover: keep navigation available. */
 @media (hover:none) { #system-snapshots .snapshot-controls { opacity:1; pointer-events:auto; } #system-snapshots .snapshot-controls button { width:32px; height:32px; } }
 @media (prefers-reduced-motion:reduce) { #system-snapshots .snapshot-slide, #system-snapshots .snapshot-slide.is-active, #system-snapshots .snapshot-controls { transition:none; } }
+
+/* ---- Hero keyword strip on mobile: all five keywords visible ----
+   Desktop is untouched (the aria-hidden clone is display:none there). Phones get a seamless marquee made of
+   two identical groups that each slide left by their own width; with reduced motion they get a static,
+   wrapped list instead, so nothing is clipped and nothing moves. */
+.strip-clone{display:none}
+.strip-seam{display:none}
+@media(max-width:680px){
+  .strip-inner span{white-space:nowrap}
+  .strip-inner{flex-wrap:wrap;justify-content:center;white-space:normal;padding:14px 20px;row-gap:10px}
+}
+@media(max-width:680px) and (prefers-reduced-motion:no-preference){
+  .intro-strip{display:flex}
+  .strip-inner,.strip-clone{display:flex;flex:none;flex-wrap:nowrap;justify-content:flex-start;white-space:nowrap;padding:0 22px 0 0;animation:strip-marquee 26s linear infinite}
+  .strip-seam{display:block}
+}
+@keyframes strip-marquee{to{transform:translateX(-100%)}}
+
+/* ---- About stats on mobile: the 3rd item inherited the desktop 28px left padding ---- */
+@media(max-width:680px){.stat:nth-child(3){padding-left:0}}

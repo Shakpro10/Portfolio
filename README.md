@@ -9,7 +9,7 @@
 ![Build step](https://img.shields.io/badge/build%20step-none-2ea44f)
 ![Hosting](https://img.shields.io/badge/hosted%20on-Vercel-000000?logo=vercel&logoColor=white)
 
-**Live site:** [https://YOUR-DOMAIN](https://shakirusikiru-space.vercel.app)  ·  **Backend:** [Digital Twin](https://github.com/Shakpro10/Digital_Twin)  ·  **Résumé:** `website/assets/Shakiru-Sikiru-CV.pdf`
+**Live site:** [https://shakirusikiru-space.vercel.app](https://shakirusikiru-space.vercel.app)  ·  **Backend:** [Digital Twin](https://github.com/Shakpro10/Digital_Twin)  ·  **Résumé:** `website/assets/Shakiru-Sikiru-CV.pdf`
 
 <!--
   Add a hero screenshot once the site is live, for example:
@@ -206,7 +206,6 @@ shakiru-portfolio/
 │       ├── dark-background-fade.webp
 │       ├── light-background-fade.webp
 │       ├── video_demo.mp4
-│       ├── video_demo_preview.mp4
 │       ├── credentials/             # Certificate and badge images (.webp)
 │       └── snapshots/               # snapshot-01.png … snapshot-12.png
 ├── CHANGELOG-IMPLEMENTATION.md      # Running log of UI and behaviour changes
@@ -469,5 +468,6 @@ The source is published so that recruiters and engineers can review how the site
 - **Email:** [shakpro69@gmail.com](mailto:shakpro69@gmail.com)
 - **LinkedIn:** [linkedin.com/in/shankirushikiru](https://www.linkedin.com/in/shankirushikiru)
 - **GitHub:** [github.com/Shakpro10](https://github.com/Shakpro10)
+- **Website:** [https://shakirusikiru-space.vercel.app](https://shakirusikiru-space.vercel.app)
 
 Built with plain HTML, CSS and JavaScript, hosted on Vercel, and powered at the edge of the page by the [Digital Twin](https://github.com/Shakpro10/Digital_Twin) agent: FastAPI, LangChain, Qdrant and NVIDIA-hosted models.
