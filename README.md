@@ -9,7 +9,7 @@
 ![Build step](https://img.shields.io/badge/build%20step-none-2ea44f)
 ![Hosting](https://img.shields.io/badge/hosted%20on-Vercel-000000?logo=vercel&logoColor=white)
 
-**Live site:** https://YOUR-DOMAIN  ·  **Backend:** [Digital Twin](https://github.com/Shakpro10/Digital_Twin)  ·  **Résumé:** `website/assets/Shakiru-Sikiru-CV.pdf`
+**Live site:** [https://YOUR-DOMAIN](https://shakirusikiru-space.vercel.app)  ·  **Backend:** [Digital Twin](https://github.com/Shakpro10/Digital_Twin)  ·  **Résumé:** `website/assets/Shakiru-Sikiru-CV.pdf`
 
 <!--
   Add a hero screenshot once the site is live, for example:
