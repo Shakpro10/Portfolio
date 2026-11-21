@@ -396,6 +396,50 @@
   }
   function showToast(text) { const t=$('#toast');t.textContent=text;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),3200); }
   function apiBase() { return (window.TWIN_API_BASE || '').trim().replace(/\/$/,''); }
+
+  // ---- Cloudflare Turnstile: one (normally invisible) check unlocks the chat for ~30 minutes ----------------
+  // The site key is public by design. The secret key lives only on the API server.
+  const TURNSTILE_KEY=(window.TWIN_TURNSTILE_SITE_KEY||'').trim();
+  let twinPass='', twinPassExp=0, turnstileWidget=null, turnstileLoading=null, passPromise=null, tsResolve=null, tsReject=null;
+  function loadTurnstile(){
+    if(window.turnstile) return Promise.resolve();
+    if(turnstileLoading) return turnstileLoading;
+    turnstileLoading=new Promise((resolve,reject)=>{
+      const s=document.createElement('script');
+      s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async=true; s.onload=resolve;
+      s.onerror=()=>{turnstileLoading=null;reject(new Error('Could not load the verification check. Please disable content blockers and try again.'));};
+      document.head.appendChild(s);
+    });
+    return turnstileLoading;
+  }
+  function getTurnstileToken(){
+    return loadTurnstile().then(()=>new Promise((resolve,reject)=>{
+      tsResolve=resolve; tsReject=reject;   // the widget keeps its first callbacks, so route them through these
+      let box=document.getElementById('twin-turnstile');
+      if(!box){box=document.createElement('div');box.id='twin-turnstile';box.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;';document.body.appendChild(box);}
+      if(turnstileWidget===null){
+        turnstileWidget=window.turnstile.render(box,{sitekey:TURNSTILE_KEY,appearance:'interaction-only',execution:'execute',
+          callback:t=>tsResolve&&tsResolve(t),
+          'error-callback':()=>{tsReject&&tsReject(new Error('Verification failed. Please refresh the page and try again.'));return true;},
+          'timeout-callback':()=>tsReject&&tsReject(new Error('Verification timed out. Please try again.'))});
+      } else { window.turnstile.reset(turnstileWidget); }
+      window.turnstile.execute(turnstileWidget);
+    }));
+  }
+  async function ensurePass(){
+    if(!TURNSTILE_KEY) return '';
+    if(twinPass && Date.now()<twinPassExp-60000) return twinPass;
+    if(passPromise) return passPromise;
+    passPromise=(async()=>{
+      try{
+        const token=await getTurnstileToken();
+        const r=await fetch(`${apiBase()}/v1/verify`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})});
+        if(!r.ok){let d='Verification failed. Please refresh the page and try again.';try{d=(await r.json()).detail||d;}catch(_){}throw new Error(d);}
+        const j=await r.json(); twinPass=j.pass||''; twinPassExp=Date.now()+(j.expires_in||0)*1000; return twinPass;
+      } finally { passPromise=null; }
+    })();
+    return passPromise;
+  }
   function parseSSEBlock(block, handlers) {
     let event='message', data='';
     for (const line of block.split(/\r?\n/)) { if(line.startsWith('event:')) event=line.slice(6).trim(); else if(line.startsWith('data:')) data += line.slice(5).trim(); }
@@ -433,8 +477,10 @@
     let answerEl=null, answerText='', gotError=false, stopped=false;
     try {
       const payload=JSON.stringify({message,session_id:sessionId,turn_id:turnId,replace_turn_ids:replaceIds});
-      const post=()=>fetch(`${apiBase()}/v1/chat`,{method:'POST',headers:{'Content-Type':'application/json','Accept':'text/event-stream'},body:payload,signal:controller.signal});
+      const post=async()=>{const h={'Content-Type':'application/json','Accept':'text/event-stream'};const pass=await ensurePass();if(pass)h['X-Twin-Pass']=pass;return fetch(`${apiBase()}/v1/chat`,{method:'POST',headers:h,body:payload,signal:controller.signal});};
       let response=await post();
+      // The pass expired (or the server restarted its key): verify again once, then retry.
+      if (response.status===401 && TURNSTILE_KEY) { twinPass=''; response=await post(); }
       // After an edit interrupts a running answer, the server may need a moment to release the session.
       for (let attempt=0; options.force && response.status===409 && attempt<8; attempt++) { await new Promise(r=>setTimeout(r,350)); response=await post(); }
       if(!response.ok){let detail=`The assistant returned an error (${response.status}).`;try{const body=await response.json();detail=body.detail||body.message||detail;}catch(_){}throw new Error(detail);}
@@ -473,6 +519,8 @@
   input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!busy)form.requestSubmit();}});
   $$('.starter-questions button').forEach(b=>b.addEventListener('click',()=>sendMessage(b.textContent)));
   if(!apiBase()) launcher.title='Digital Twin API will be available after deployment configuration';
+  // Warm up: run the check when the visitor first opens the chat so their first message is not delayed.
+  if(TURNSTILE_KEY&&apiBase()) launcher.addEventListener('click',()=>{ensurePass().catch(()=>{});},{once:true});
   // Media: looping muted demo preview in the card; click opens a modal that plays the full video with sound.
   (() => {
     const trigger = $('#demo-video-trigger'), modal = $('#video-modal'), player = $('#video-modal-player'), closeBtn = $('#video-modal-close');

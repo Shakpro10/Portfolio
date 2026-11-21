@@ -9,3 +9,6 @@ const isDev = ["localhost", "127.0.0.1"].includes(location.hostname) ||
 window.TWIN_API_BASE = isDev
   ? `http://${location.hostname}:8000`
   : "https://digital-twin-zeta-eight.vercel.app";   // production API URL
+
+/* Cloudflare Turnstile SITE key (public, safe to commit). Leave empty until the API has TURNSTILE_SECRET_KEY set. */
+window.TWIN_TURNSTILE_SITE_KEY = "";
