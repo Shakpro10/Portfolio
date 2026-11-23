@@ -11,4 +11,6 @@ window.TWIN_API_BASE = isDev
   : "https://digital-twin-zeta-eight.vercel.app";   // production API URL
 
 /* Cloudflare Turnstile SITE key (public, safe to commit). Leave empty until the API has TURNSTILE_SECRET_KEY set. */
-window.TWIN_TURNSTILE_SITE_KEY = "";
+window.TWIN_TURNSTILE_SITE_KEY = isDev 
+  ? "0x4AAAAAAGO7nzeYt9XbiHnc" 
+  : "0x4AAAAAAGL0rW8HJY3_REbj";
