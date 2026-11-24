@@ -318,13 +318,23 @@
     actions.append(copy,edit); turn?.append(actions);
   }
   function restoreUserMessage(el,text) { el.classList.remove('is-editing');el.dataset.messageText=text;renderUserMessage(el,text); }
-  async function restartChat() {
+  async function deleteOldSession(id) {
+    if (!id || !apiBase()) return;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const response = await fetch(`${apiBase()}/v1/sessions/${encodeURIComponent(id)}`, {method: 'DELETE'});
+      if (response.status !== 409 || attempt === 4) return;
+      await new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt));
+    }
+  }
+
+  function restartChat() {
+    const old = sessionId;
+    stopMessage();
+    interruptedSession = null;
     restart.classList.remove('is-spinning'); void restart.offsetWidth; restart.classList.add('is-spinning');
     setTimeout(()=>restart.classList.remove('is-spinning'),700);
-    if (activeController) { activeController.abort(); while (busy) await new Promise(resolve=>setTimeout(resolve,25)); }
-    const old=sessionId;
     sessionId=null; try{sessionStorage.removeItem('shakiru_twin_session');}catch(_){}
-    if(old && apiBase()) fetch(`${apiBase()}/v1/sessions/${encodeURIComponent(old)}`,{method:'DELETE'}).catch(()=>{});
+    void deleteOldSession(old).catch(()=>{});
     messages.replaceChildren(); intro.hidden=false; status.textContent=''; input.value=''; input.style.height='auto'; input.focus();
   }
 
@@ -389,10 +399,14 @@
     send.title = running ? 'Stop response' : 'Send message';
     send.innerHTML = running ? '<span aria-hidden="true">■</span>' : '<span aria-hidden="true">↑</span>';
   }
+  let interruptedSession = null;
   function stopMessage() {
-    if (!activeController) return;
+    const controller = activeController;
+    if (controller) interruptedSession = sessionId;
+    activeController = null;
+    setRunning(false);
     status.textContent = '';
-    activeController.abort();
+    controller?.abort();
   }
   function showToast(text) { const t=$('#toast');t.textContent=text;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),3200); }
   function apiBase() { return (window.TWIN_API_BASE || '').trim().replace(/\/$/,''); }
@@ -448,10 +462,7 @@
   }
   async function sendMessage(raw, options={}) {
     if (busy && !options.force) { stopMessage(); return; }
-    if (busy && options.force) {
-      if (activeController) activeController.abort();
-      while (busy) await new Promise(resolve=>setTimeout(resolve,25));
-    }
+    if (busy && options.force) stopMessage();
     const message=raw.trim(); if(!message) return;
     if(!apiBase()) { showToast('Digital Twin API is not configured yet.'); return; }
     intro.hidden=true;
@@ -474,40 +485,69 @@
     const controller = activeController;
     setRunning(true);
     status.innerHTML='<span class="typing-indicator" aria-label="Assistant is thinking"><i></i><i></i><i></i></span>';
+    let outputFinished = false;
+    function finishOutput() {
+      if (outputFinished || activeController !== controller) return;
+      outputFinished = true;
+      // The server may still hold the session while it saves this answer.
+      interruptedSession = sessionId;
+      activeController = null;
+      setRunning(false);
+      status.textContent = '';
+      input.focus();
+    }
     let answerEl=null, answerText='', gotError=false, stopped=false;
     try {
       const payload=JSON.stringify({message,session_id:sessionId,turn_id:turnId,replace_turn_ids:replaceIds});
-      const post=async()=>{const h={'Content-Type':'application/json','Accept':'text/event-stream'};const pass=await ensurePass();if(pass)h['X-Twin-Pass']=pass;return fetch(`${apiBase()}/v1/chat`,{method:'POST',headers:h,body:payload,signal:controller.signal});};
+      const post = async () => {
+        controller.signal.throwIfAborted();
+        const pass = await ensurePass();
+        controller.signal.throwIfAborted();
+        const headers = {'Content-Type': 'application/json', 'Accept': 'text/event-stream'};
+        if (pass) headers['X-Twin-Pass'] = pass;
+        return fetch(`${apiBase()}/v1/chat`, {method:'POST', headers, body:payload, signal:controller.signal});
+      };
       let response=await post();
+      controller.signal.throwIfAborted();
       // The pass expired (or the server restarted its key): verify again once, then retry.
       if (response.status===401 && TURNSTILE_KEY) { twinPass=''; response=await post(); }
       // After an edit interrupts a running answer, the server may need a moment to release the session.
-      for (let attempt=0; options.force && response.status===409 && attempt<8; attempt++) { await new Promise(r=>setTimeout(r,350)); response=await post(); }
+      for (let attempt=0; (options.force || sessionId === interruptedSession && sessionId !== null) && response.status===409 && attempt<8; attempt++) { await new Promise(r=>setTimeout(r,350)); response=await post(); }
       if(!response.ok){let detail=`The assistant returned an error (${response.status}).`;try{const body=await response.json();detail=body.detail||body.message||detail;}catch(_){}throw new Error(detail);}
+      controller.signal.throwIfAborted();
+      interruptedSession = null;
       if(!response.body) throw new Error('Streaming is not supported by this connection.');
       const reader=response.body.getReader(), decoder=new TextDecoder();let buffer='';
-      while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let splitAt;
+      while(true){const {value,done}=await reader.read();controller.signal.throwIfAborted();if(done)break;buffer+=decoder.decode(value,{stream:true});let splitAt;
         while((splitAt=buffer.search(/\r?\n\r?\n/))!==-1){const block=buffer.slice(0,splitAt);const sep=buffer.slice(splitAt).match(/^\r?\n\r?\n/)[0];buffer=buffer.slice(splitAt+sep.length);
           parseSSEBlock(block,(event,data)=>{
+            if (outputFinished || activeController !== controller) return;
             if(event==='session'&&data.session_id){sessionId=data.session_id;try{sessionStorage.setItem('shakiru_twin_session',sessionId);}catch(_){}}
             else if(event==='tool'){status.innerHTML='<span class="typing-indicator" aria-label="Assistant is thinking"><i></i><i></i><i></i></span>';}
             else if(event==='reset'){answerText='';if(answerEl)answerEl.remove();answerEl=null;}
             else if(event==='token'){if(!answerEl)answerEl=addMessage('','assistant');answerText+=data.text||'';renderMarkdown(answerEl,answerText);messages.scrollTop=messages.scrollHeight;status.textContent='';}
-            else if(event==='error'){gotError=true;status.textContent='';addMessage(data.message||'Something went wrong. Please try again.','error');}
-            else if(event==='done'){status.textContent='';}
+            else if(event==='error'){gotError=true;status.textContent='';addMessage(data.message||'Something went wrong. Please try again.','error');finishOutput();}
+            else if(event==='answer_end' || event==='done'){
+              if (!answerText && !gotError) addMessage('I could not produce a response. Please try again.','error');
+              finishOutput();
+            }
           });
         }
       }
+      if (outputFinished || activeController !== controller) return;
       if(buffer.trim()) parseSSEBlock(buffer,(event,data)=>{if(event==='token'){if(!answerEl)answerEl=addMessage('','assistant');answerText+=data.text||'';renderMarkdown(answerEl,answerText);}if(event==='error'){gotError=true;addMessage(data.message||'Something went wrong.','error');}});
       if(!answerText&&!gotError) addMessage('I could not produce a response. Please try again.','error');
     } catch(err) {
+      if (activeController !== controller) return;
       if (err.name === 'AbortError') { stopped = true; status.textContent=''; }
       else { status.textContent=''; addMessage(err.message||'Unable to reach the assistant. Please try again later.','error'); }
     } finally {
-      if (activeController === controller) activeController = null;
-      setRunning(false);
-      if (!stopped && !gotError) status.textContent='';
-      input.focus(); messages.scrollTop=messages.scrollHeight;
+      if (activeController === controller) {
+        activeController = null;
+        setRunning(false);
+        if (!stopped && !gotError) status.textContent='';
+        input.focus(); messages.scrollTop=messages.scrollHeight;
+      }
     }
   }
 
