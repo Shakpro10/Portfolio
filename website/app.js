@@ -349,27 +349,59 @@
   }
 
   // Small, dependency-free Markdown renderer. It creates DOM nodes (never injects raw HTML).
-  function renderMarkdown(target, markdown) {
+  function renderMarkdown(target, markdown, streaming = false) {
     target.replaceChildren();
     const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
     let list = null, listType = null, paragraph = [];
+    // While a response is still streaming, a URL touching the end of the text may be cut off mid-way
+    // (e.g. "https://github.com/Shak"). It stays plain text until more text arrives or the response ends,
+    // so a half-received URL is never turned into a link with the wrong destination.
+    const tail = streaming ? ((String(markdown || '').match(/(?:https?:\/\/|www\.)\S*$/) || [''])[0]) : '';
+    // Security check (unchanged in effect): only http(s) destinations ever become links.
+    const safeHref = raw => {
+      const href = /^www\./i.test(raw) ? 'https://' + raw : raw;
+      try { const u = new URL(href); return (u.protocol === 'http:' || u.protocol === 'https:') ? href : null; } catch (_) { return null; }
+    };
+    const makeLink = (text, href) => {
+      const a = document.createElement('a'); a.textContent = text; a.href = href;
+      a.target = '_blank'; a.rel = 'noopener noreferrer'; return a;
+    };
     const inline = (parent, source) => {
-      const pattern = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+      // Order matters: Markdown link, then bare URL, then emphasis. Underscore emphasis must sit on word
+      // boundaries so "Digital_Twin" inside a URL or name is never mistaken for italics.
+      const pattern = /(\[[^\]]+\]\(https?:\/\/(?:[^()\s]|\([^()\s]*\))+\)|(?:https?:\/\/|www\.)[^\s<>"'`]+|\*\*[^*]+\*\*|(?<!\w)__[^_]+__(?!\w)|`[^`]+`|\*[^*]+\*|(?<!\w)_[^_]+_(?!\w))/g;
       let last = 0, match;
       while ((match = pattern.exec(source))) {
         parent.append(document.createTextNode(source.slice(last, match.index)));
         const token = match[0];
         let node;
         if (token.startsWith('**') || token.startsWith('__')) {
-          node = document.createElement('strong'); node.textContent = token.slice(2, -2);
+          node = document.createElement('strong'); inline(node, token.slice(2, -2));
         } else if (token.startsWith('`')) {
           node = document.createElement('code'); node.textContent = token.slice(1, -1);
         } else if (token.startsWith('[')) {
-          const parts = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
-          node = document.createElement('a'); node.textContent = parts[1]; node.href = parts[2];
-          node.target = '_blank'; node.rel = 'noopener noreferrer';
+          const parts = token.match(/^\[([^\]]+)\]\((.+)\)$/);
+          const href = safeHref(parts[2]);
+          node = href ? makeLink(parts[1], href) : document.createTextNode(token);
+        } else if (/^(?:https?:\/\/|www\.)/i.test(token)) {
+          const unfinished = source.slice(0, match.index).endsWith('](')               // "[text](https://..." still arriving
+            || (tail && match.index + token.length === source.length && source.endsWith(tail));
+          let url = token;
+          if (!unfinished) {
+            // Sentence punctuation and unbalanced closing brackets belong to the text, not the URL.
+            for (;;) {
+              const punct = url.match(/[.,;:!?'"*]+$/);
+              if (punct) { url = url.slice(0, -punct[0].length); continue; }
+              const close = url.slice(-1), open = { ')': '(', ']': '[' }[close];
+              if (open && url.split(close).length > url.split(open).length) { url = url.slice(0, -1); continue; }
+              break;
+            }
+          }
+          const href = !unfinished && url ? safeHref(url) : null;
+          if (href) { node = makeLink(url, href); pattern.lastIndex = match.index + url.length; }
+          else node = document.createTextNode(token);
         } else {
-          node = document.createElement('em'); node.textContent = token.slice(1, -1);
+          node = document.createElement('em'); inline(node, token.slice(1, -1));
         }
         parent.append(node); last = pattern.lastIndex;
       }
@@ -426,7 +458,10 @@
   const verification = $('#chat-verification');
   const verificationStatus = $('#chat-verification-status');
   const verificationWidget = $('#twin-turnstile');
-  let twinPass = '', twinPassExp = 0, turnstileLoading = null, passPromise = null;
+  let twinPass = '', twinPassExp = 0, twinNoPass = false, turnstileLoading = null, passPromise = null;
+  // True while this page's verification still stands. twinNoPass covers a backend that answers /v1/verify
+  // with verification_required:false (no pass issued, nothing to expire); otherwise the signed pass must be unexpired.
+  function passValid() { return twinNoPass || (!!twinPass && Date.now() < twinPassExp); }
   function loadTurnstile() {
     if (window.turnstile) return Promise.resolve();
     if (turnstileLoading) return turnstileLoading;
@@ -468,9 +503,13 @@
       if (widgetId != null) window.turnstile.remove(widgetId);
     }
   }
+  // The ONLY function that may show the Cloudflare widget; it is called from openChat() and nowhere else.
+  // Verification state lives in the page-scoped variables twinPass / twinPassExp (never in storage), so it
+  // survives repeated opens/closes and chat submissions, and is cleared only by a reload or by expiry.
+  // The window is the server's pass_ttl_s (PASS_TTL_S, default 1800 s), delivered as `expires_in` by /v1/verify.
   async function ensurePass() {
     if (!TURNSTILE_KEY) return '';
-    if (twinPass && Date.now() < twinPassExp - 60000) return twinPass;
+    if (passValid()) return twinPass;
     if (passPromise) return passPromise;
     verification.hidden = false;
     verificationStatus.textContent = 'Starting security check…';
@@ -491,6 +530,7 @@
         const result = await response.json();
         twinPass = result.pass || '';
         twinPassExp = Date.now() + (result.expires_in || 0) * 1000;
+        twinNoPass = result.verification_required === false;
         return twinPass;
       } finally {
         verification.hidden = true;
@@ -499,6 +539,14 @@
       }
     })();
     return passPromise;
+  }
+  // Used by chat submissions: reads the existing pass and NEVER starts, resets or displays the widget.
+  async function currentPass() {
+    if (!TURNSTILE_KEY) return '';
+    if (passPromise) return passPromise;               // first-open verification still running: just wait for it
+    if (passValid()) return twinPass;
+    twinPass = ''; twinPassExp = 0; twinNoPass = false;
+    throw new Error('Your verification has expired. Please close the chat and open it again to verify.');
   }
   function parseSSEBlock(block, handlers) {
     let event='message', data='';
@@ -546,7 +594,7 @@
       const payload=JSON.stringify({message,session_id:sessionId,turn_id:turnId,replace_turn_ids:replaceIds});
       const post = async () => {
         controller.signal.throwIfAborted();
-        const pass = await ensurePass();
+        const pass = await currentPass();
         controller.signal.throwIfAborted();
         status.innerHTML='<span class="typing-indicator" aria-label="Assistant is thinking"><i></i><i></i><i></i></span>';
         const headers = {'Content-Type': 'application/json', 'Accept': 'text/event-stream'};
@@ -555,11 +603,11 @@
       };
       let response=await post();
       controller.signal.throwIfAborted();
-      // The pass expired (or the server restarted its key): verify again once, then retry.
+      // The pass expired (or the server restarted its key): never re-verify from a submit. Clear the stale
+      // pass so the next click on the chat trigger shows the widget again, and tell the visitor.
       if (response.status===401 && TURNSTILE_KEY) {
-        twinPass = '';
-        status.textContent = '';
-        response = await post();
+        twinPass = ''; twinPassExp = 0; twinNoPass = false;
+        throw new Error('Your verification has expired. Please close the chat and open it again to verify.');
       }
       // After an edit interrupts a running answer, the server may need a moment to release the session.
       for (let attempt=0; (options.force || sessionId === interruptedSession && sessionId !== null) && response.status===409 && attempt<8; attempt++) { await new Promise(r=>setTimeout(r,350)); response=await post(); }
@@ -575,9 +623,10 @@
             if(event==='session'&&data.session_id){sessionId=data.session_id;try{sessionStorage.setItem('shakiru_twin_session',sessionId);}catch(_){}}
             else if(event==='tool'){status.innerHTML='<span class="typing-indicator" aria-label="Assistant is thinking"><i></i><i></i><i></i></span>';}
             else if(event==='reset'){answerText='';if(answerEl)answerEl.remove();answerEl=null;}
-            else if(event==='token'){if(!answerEl)answerEl=addMessage('','assistant');answerText+=data.text||'';renderMarkdown(answerEl,answerText);messages.scrollTop=messages.scrollHeight;status.textContent='';}
+            else if(event==='token'){if(!answerEl)answerEl=addMessage('','assistant');answerText+=data.text||'';renderMarkdown(answerEl,answerText,true);messages.scrollTop=messages.scrollHeight;status.textContent='';}
             else if(event==='error'){gotError=true;status.textContent='';addMessage(data.message||'Something went wrong. Please try again.','error');finishOutput();}
             else if(event==='answer_end' || event==='done'){
+              if (answerEl) renderMarkdown(answerEl, answerText);   // final pass: any URL held back while streaming becomes a link
               if (!answerText && !gotError) addMessage('I could not produce a response. Please try again.','error');
               finishOutput();
             }
@@ -585,13 +634,14 @@
         }
       }
       if (outputFinished || activeController !== controller) return;
-      if(buffer.trim()) parseSSEBlock(buffer,(event,data)=>{if(event==='token'){if(!answerEl)answerEl=addMessage('','assistant');answerText+=data.text||'';renderMarkdown(answerEl,answerText);}if(event==='error'){gotError=true;addMessage(data.message||'Something went wrong.','error');}});
+      if(buffer.trim()) parseSSEBlock(buffer,(event,data)=>{if(event==='token'){if(!answerEl)answerEl=addMessage('','assistant');answerText+=data.text||'';renderMarkdown(answerEl,answerText,true);}if(event==='error'){gotError=true;addMessage(data.message||'Something went wrong.','error');}});
       if(!answerText&&!gotError) addMessage('I could not produce a response. Please try again.','error');
     } catch(err) {
       if (activeController !== controller) return;
       if (err.name === 'AbortError') { stopped = true; status.textContent=''; }
       else { status.textContent=''; addMessage(err.message||'Unable to reach the assistant. Please try again later.','error'); }
     } finally {
+      if (answerEl && answerText) renderMarkdown(answerEl, answerText);   // covers stop, error and early-exit paths too
       if (activeController === controller) {
         activeController = null;
         setRunning(false);
